@@ -1,0 +1,20 @@
+MC BURGERS POS - CONTENEDOR PWA
+
+IMPORTANTE
+- Esta carpeta crea una PWA instalable que abre el POS actual dentro de una ventana de aplicación.
+- Los pedidos, usuarios, contraseñas, caja y productos siguen en el Apps Script/Google Sheets actual.
+- El POS necesita conexión a Internet. El Service Worker almacena únicamente la carcasa de la PWA, no permite vender sin conexión.
+- La dirección instalable será la URL de alojamiento de esta carpeta (por ejemplo GitHub Pages), distinta del enlace /exec original. El enlace /exec seguirá funcionando como hasta ahora.
+- El Código.gs actual ya usa setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL), necesario para mostrarlo dentro del contenedor. No ejecutar setupPOS ni initializePOS.
+
+PUBLICAR GRATIS CON GITHUB PAGES
+1. Entrá a https://github.com/ e iniciá sesión o creá una cuenta.
+2. Creá un repositorio nuevo llamado mc-burgers-pos-pwa. Puede ser público.
+3. Descomprimí este ZIP. Subí el contenido de la carpeta MC_BURGERS_PWA al nivel principal del repositorio: index.html, manifest.json, sw.js, carpeta icons y LEEME.txt.
+4. En el repositorio, abrí Settings > Pages.
+5. En Build and deployment elegí Deploy from a branch; seleccioná main y /(root), y guardá.
+6. Esperá a que GitHub Pages publique el sitio. La URL tendrá el formato https://TU-USUARIO.github.io/mc-burgers-pos-pwa/.
+7. Abrí esa URL en Chrome Android. Cuando Chrome ofrezca Instalar aplicación, instalala.
+
+PRUEBA ANTES DE USAR
+Primero probá la URL en tu teléfono, iniciá sesión y verificá ventas, pedidos y caja. No borres ni reemplaces el proyecto Apps Script.
