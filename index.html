@@ -75,11 +75,24 @@
       }
       return {deviceId, deviceSecret};
     }
+    let pushRelayTimer = null;
     function sendTokenToPos() {
       if (!currentPushDevice || !posFrame.contentWindow) return;
-      // Apps Script HTML Service can run on a script.googleusercontent.com origin.
-      // Deliver only to the known iframe; the receiver validates parent source + GitHub origin.
-      posFrame.contentWindow.postMessage({type:'MC_BURGERS_FCM_TOKEN', ...currentPushDevice}, '*');
+      // Reintentar hasta que el iframe de Apps Script confirme el registro.
+      const message = {type:'MC_BURGERS_FCM_TOKEN', ...currentPushDevice};
+      try { posFrame.contentWindow.postMessage(message, '*'); } catch (e) {}
+      if (pushRelayTimer) clearInterval(pushRelayTimer);
+      let attempts = 0;
+      pushRelayTimer = setInterval(() => {
+        attempts++;
+        if (attempts >= 25) {
+          clearInterval(pushRelayTimer); pushRelayTimer = null;
+          pushStatus('El permiso está concedido, pero Apps Script todavía no confirmó el registro. Recargá la PWA e intentá otra vez.');
+          enableBtn.disabled = false;
+          return;
+        }
+        try { if (posFrame.contentWindow) posFrame.contentWindow.postMessage(message, '*'); } catch (e) {}
+      }, 1200);
     }
     function relayToPos(data) {
       if (posFrame.contentWindow) posFrame.contentWindow.postMessage(data, '*');
@@ -89,9 +102,17 @@
       const allowedAppsScriptOrigin = /^https:\/\/(script\.google\.com|[a-z0-9-]+-script\.googleusercontent\.com)$/.test(event.origin);
       if (!fromPosFrame || !allowedAppsScriptOrigin || !event.data) return;
       if (event.data.type === 'MC_BURGERS_PUSH_REGISTERED') {
+        if (pushRelayTimer) { clearInterval(pushRelayTimer); pushRelayTimer = null; }
         pushStatus('Notificaciones activadas y dispositivo registrado correctamente.');
         enableBtn.textContent = '✓ Dispositivo registrado';
         enableBtn.disabled = false;
+      } else if (event.data.type === 'MC_BURGERS_PUSH_REGISTER_FAILED') {
+        if (pushRelayTimer) { clearInterval(pushRelayTimer); pushRelayTimer = null; }
+        pushStatus('No se pudo registrar el dispositivo: ' + (event.data.message || 'Error desconocido'));
+        enableBtn.textContent = '🔔 Reintentar registro';
+        enableBtn.disabled = false;
+      } else if (event.data.type === 'MC_BURGERS_PUSH_NEEDS_LOGIN') {
+        pushStatus('Permiso concedido. Iniciá sesión en el POS para terminar el registro.');
       }
     });
     let foregroundMessagingAttached = false;
@@ -148,6 +169,9 @@
         enableBtn.disabled = false; enableBtn.textContent = '🔔 Activar notificaciones';
       }
     }
+    posFrame.addEventListener('load', () => {
+      if (currentPushDevice) sendTokenToPos();
+    });
     enableBtn.addEventListener('click', enablePush);
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(err => console.error('No se pudo registrar el Service Worker:', err));
