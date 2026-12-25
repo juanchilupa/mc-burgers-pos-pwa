@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080808">
+  <meta name="description" content="MC BURGERS POS - Sistema de gestión">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <title>MC BURGERS POS</title>
+  <style>
+    *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#080808;overflow:hidden}
+    .app{height:100dvh;width:100%;display:flex;flex-direction:column;background:#080808}
+    header{height:4px;flex:0 0 4px;background:#efb52b}
+    iframe{border:0;display:block;width:100%;height:calc(100dvh - 4px);background:#080808}
+    .refresh-btn{position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:10;display:flex;align-items:center;gap:8px;border:1px solid #efb52b;border-radius:999px;background:#171717;color:#fff;padding:12px 16px;font:600 14px Arial,sans-serif;box-shadow:0 3px 14px #0009;cursor:pointer;touch-action:manipulation}
+    .refresh-btn:active{transform:scale(.97);background:#292929}
+    .refresh-btn svg{width:19px;height:19px;stroke:#efb52b;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .refresh-btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
+    noscript{color:#fff;padding:20px;font:16px Arial}
+
+    .push-btn{position:fixed;top:12px;right:14px;z-index:12;width:38px;height:38px;display:flex;align-items:center;justify-content:center;border:1px solid #efb52b;border-radius:50%;background:#171717;color:#fff;padding:0;font:20px Arial,sans-serif;box-shadow:0 2px 9px #0008;cursor:pointer;touch-action:manipulation}
+    .push-btn:active{transform:scale(.97)}.push-btn[hidden]{display:none}
+    .push-status{position:fixed;top:58px;right:12px;z-index:12;color:#fff;background:#171717;border:1px solid #444;border-radius:10px;padding:8px 12px;font:12px Arial,sans-serif;max-width:min(85vw,360px);display:none}
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header aria-hidden="true"></header>
+    <iframe
+      id="posFrame"
+      src="https://script.google.com/macros/s/AKfycbwAeDMhTHaiPWBKWeIeWmh0D9-FAKhvoDrsZ8rP5HPldMW5GcKhPMtWCIReblSnHoh94A/exec"
+      title="MC BURGERS POS"
+      allow="clipboard-read; clipboard-write; geolocation"
+      referrerpolicy="strict-origin-when-cross-origin"
+      allowfullscreen></iframe>
+  </main>
+  <button class="refresh-btn" id="refreshPos" type="button" aria-label="Actualizar MC BURGERS POS" title="Actualizar aplicación">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3"/></svg>
+    Actualizar
+  </button>
+  <button class="push-btn" id="enablePush" type="button" aria-label="Activar notificaciones" title="Activar notificaciones">🔔</button>
+  <div class="push-status" id="pushStatus" role="status"></div>
+  <noscript>Activá JavaScript para utilizar MC BURGERS POS.</noscript>
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-messaging-compat.js"></script>
+  <script>
+    const posFrame = document.getElementById('posFrame');
+    const APP_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwAeDMhTHaiPWBKWeIeWmh0D9-FAKhvoDrsZ8rP5HPldMW5GcKhPMtWCIReblSnHoh94A/exec';
+    const firebaseConfig = {
+      apiKey: 'AIzaSyBqqnJB_b6U9wROx8_zDw64NXD7F2Y0gaM',
+      authDomain: 'mc-burgers-pos.firebaseapp.com',
+      projectId: 'mc-burgers-pos',
+      storageBucket: 'mc-burgers-pos.firebasestorage.app',
+      messagingSenderId: '957910401334',
+      appId: '1:957910401334:web:3f4dc873b61f5d5d21f397'
+    };
+    const vapidKey = 'BKRiKRrejcxQdnjyPNl4fGlqVnCxKYJ4iIcJbANVUlAEYsaOmSSV5jjS5dCLo8QQwukU8Fb5HSmd0bleaY9Y_z4';
+    const PWA_URL = 'https://juanchilupa.github.io/mc-burgers-pos-pwa/';
+    const statusEl = document.getElementById('pushStatus');
+    const enableBtn = document.getElementById('enablePush');
+    let messaging = null;
+    let currentPushDevice = null;
+    function pushStatus(message) { statusEl.textContent = message; statusEl.style.display = 'block'; }
+    function getDeviceIdentity() {
+      let deviceId = localStorage.getItem('MC_BURGERS_PUSH_DEVICE_ID');
+      let deviceSecret = localStorage.getItem('MC_BURGERS_PUSH_DEVICE_SECRET');
+      if (!deviceId || !deviceSecret) {
+        const bytes = new Uint8Array(24); crypto.getRandomValues(bytes);
+        deviceId = Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
+        const secretBytes = new Uint8Array(32); crypto.getRandomValues(secretBytes);
+        deviceSecret = Array.from(secretBytes, b => b.toString(16).padStart(2,'0')).join('');
+        localStorage.setItem('MC_BURGERS_PUSH_DEVICE_ID', deviceId);
+        localStorage.setItem('MC_BURGERS_PUSH_DEVICE_SECRET', deviceSecret);
+      }
+      return {deviceId, deviceSecret};
+    }
+    let pushRelayTimer = null;
+    function sendTokenToPos() {
+      if (!currentPushDevice || !posFrame.contentWindow) return;
+      // Reintentar hasta que el iframe de Apps Script confirme el registro.
+      const message = {type:'MC_BURGERS_FCM_TOKEN', ...currentPushDevice};
+      try { posFrame.contentWindow.postMessage(message, '*'); } catch (e) {}
+      if (pushRelayTimer) clearInterval(pushRelayTimer);
+      let attempts = 0;
+      pushRelayTimer = setInterval(() => {
+        attempts++;
+        if (attempts >= 25) {
+          clearInterval(pushRelayTimer); pushRelayTimer = null;
+          pushStatus('El permiso está concedido, pero Apps Script todavía no confirmó el registro. Recargá la PWA e intentá otra vez.');
+          enableBtn.textContent = '🔔';
+          enableBtn.setAttribute('aria-label', 'Reintentar registro de notificaciones');
+          enableBtn.title = 'Reintentar registro de notificaciones';
+          enableBtn.hidden = false;
+          enableBtn.disabled = false;
+          return;
+        }
+        try { if (posFrame.contentWindow) posFrame.contentWindow.postMessage(message, '*'); } catch (e) {}
+      }, 1200);
+    }
+    function relayToPos(data) {
+      if (posFrame.contentWindow) posFrame.contentWindow.postMessage(data, '*');
+    }
+    window.addEventListener('message', event => {
+      const fromPosFrame = event.source === posFrame.contentWindow;
+      const allowedAppsScriptOrigin = /^https:\/\/(script\.google\.com|[a-z0-9-]+-script\.googleusercontent\.com)$/.test(event.origin);
+      if (!fromPosFrame || !allowedAppsScriptOrigin || !event.data) return;
+      if (event.data.type === 'MC_BURGERS_PUSH_REGISTERED') {
+        if (pushRelayTimer) { clearInterval(pushRelayTimer); pushRelayTimer = null; }
+        pushStatus('Notificaciones activadas y dispositivo registrado correctamente.');
+        enableBtn.hidden = true;
+        enableBtn.disabled = false;
+      } else if (event.data.type === 'MC_BURGERS_PUSH_REGISTER_FAILED') {
+        if (pushRelayTimer) { clearInterval(pushRelayTimer); pushRelayTimer = null; }
+        pushStatus('No se pudo registrar el dispositivo: ' + (event.data.message || 'Error desconocido'));
+        enableBtn.textContent = '🔔';
+        enableBtn.setAttribute('aria-label', 'Reintentar registro de notificaciones');
+        enableBtn.title = 'Reintentar registro de notificaciones';
+        enableBtn.hidden = false;
+        enableBtn.disabled = false;
+      } else if (event.data.type === 'MC_BURGERS_PUSH_NEEDS_LOGIN') {
+        pushStatus('Permiso concedido. Iniciá sesión en el POS para terminar el registro.');
+      }
+    });
+    let foregroundMessagingAttached = false;
+    function attachForegroundMessaging() {
+      if (!messaging || foregroundMessagingAttached) return;
+      foregroundMessagingAttached = true;
+      messaging.onMessage(async payload => {
+        const data = payload.data || {};
+        if (data.type === 'CLEAR_ORDER') {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) { const notes = await reg.getNotifications({tag:'mc-order-'+data.orderId}); notes.forEach(n=>n.close()); }
+          relayToPos({type:'MC_BURGERS_CLEAR_ORDER', orderId:data.orderId});
+        } else if (data.type === 'NEW_ORDER') {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) await reg.showNotification(data.title || 'NUEVO PEDIDO MC BURGERS', {body:data.body || 'Hay un pedido nuevo.', icon:'./icons/icon-192.png', badge:'./icons/icon-192.png', tag:'mc-order-'+data.orderId, renotify:true, data:{orderId:data.orderId,deviceId:data.deviceId,deviceSecret:data.deviceSecret}});
+        }
+      });
+    }
+    async function restorePushIfGranted() {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      try {
+        const registration = await navigator.serviceWorker.register('./sw.js');
+        await navigator.serviceWorker.ready;
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        if (!(await firebase.messaging.isSupported())) return;
+        messaging = firebase.messaging();
+        attachForegroundMessaging();
+        const fcmToken = await messaging.getToken({vapidKey, serviceWorkerRegistration:registration});
+        if (fcmToken) { currentPushDevice = {type:'MC_BURGERS_FCM_TOKEN', fcmToken, ...getDeviceIdentity()}; sendTokenToPos(); }
+      } catch (err) { console.warn('No se pudo restaurar el registro de notificaciones:', err); }
+    }
+    async function enablePush() {
+      if (!('serviceWorker' in navigator) || !('Notification' in window)) {
+        pushStatus('Este navegador no admite notificaciones push.'); return;
+      }
+      try {
+        enableBtn.disabled = true; enableBtn.textContent = '…';
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') throw new Error('No se concedió permiso para mostrar notificaciones.');
+        const registration = await navigator.serviceWorker.register('./sw.js');
+        await navigator.serviceWorker.ready;
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        if (!(await firebase.messaging.isSupported())) throw new Error('Este navegador no admite Firebase Messaging.');
+        messaging = firebase.messaging();
+        const fcmToken = await messaging.getToken({vapidKey, serviceWorkerRegistration:registration});
+        if (!fcmToken) throw new Error('Firebase no devolvió un token para este dispositivo.');
+        currentPushDevice = {type:'MC_BURGERS_FCM_TOKEN', fcmToken, ...getDeviceIdentity()};
+        sendTokenToPos();
+        pushStatus('Permiso concedido. Iniciá sesión en el POS para terminar el registro.');
+        enableBtn.textContent = '🔔';
+        enableBtn.setAttribute('aria-label', 'Notificaciones activadas; esperando registro en el POS');
+        enableBtn.title = 'Notificaciones activadas; esperando registro en el POS';
+        attachForegroundMessaging();
+      } catch (err) {
+        pushStatus(err && err.message ? err.message : String(err));
+        enableBtn.disabled = false; enableBtn.textContent = '🔔';
+        enableBtn.setAttribute('aria-label', 'Activar notificaciones');
+        enableBtn.title = 'Activar notificaciones';
+        enableBtn.hidden = false;
+      }
+    }
+    posFrame.addEventListener('load', () => {
+      if (currentPushDevice) sendTokenToPos();
+    });
+    enableBtn.addEventListener('click', enablePush);
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(err => console.error('No se pudo registrar el Service Worker:', err));
+      restorePushIfGranted();
+    });
+    navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', event => {
+      const data = event.data || {};
+      if (data.type === 'CLEAR_ORDER') relayToPos({type:'MC_BURGERS_CLEAR_ORDER', orderId:data.orderId});
+      if (data.type === 'PUSH_CLICKED') relayToPos({type:'MC_BURGERS_CLEAR_ORDER', orderId:data.orderId});
+    });
+    posFrame.addEventListener('load', () => { if (currentPushDevice) sendTokenToPos(); });
+    document.getElementById('refreshPos').addEventListener('click', () => {
+      const ok = window.confirm('¿Querés actualizar MC BURGERS POS? Si tenés un pedido sin guardar, se perderán los cambios. Tu sesión iniciada se conserva.');
+      if (!ok) return;
+      posFrame.src = APP_SCRIPT_URL;
+    });
+  </script>
+</body>
+</html>
