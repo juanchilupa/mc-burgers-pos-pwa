@@ -43,7 +43,6 @@
     const APP_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwAeDMhTHaiPWBKWeIeWmh0D9-FAKhvoDrsZ8rP5HPldMW5GcKhPMtWCIReblSnHoh94A/exec';
 
     // Se conserva el Service Worker para la instalación y el funcionamiento PWA.
-    // Las notificaciones Push se retirarán también de sw.js en el siguiente paso.
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
