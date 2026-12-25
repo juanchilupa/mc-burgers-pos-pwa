@@ -76,15 +76,23 @@
       return {deviceId, deviceSecret};
     }
     function sendTokenToPos() {
-      if (!currentPushDevice) return;
-      if (posFrame.contentWindow) posFrame.contentWindow.postMessage({type:'MC_BURGERS_FCM_TOKEN', ...currentPushDevice}, 'https://script.google.com');
+      if (!currentPushDevice || !posFrame.contentWindow) return;
+      // Apps Script HTML Service can run on a script.googleusercontent.com origin.
+      // Deliver only to the known iframe; the receiver validates parent source + GitHub origin.
+      posFrame.contentWindow.postMessage({type:'MC_BURGERS_FCM_TOKEN', ...currentPushDevice}, '*');
     }
     function relayToPos(data) {
-      if (posFrame.contentWindow) posFrame.contentWindow.postMessage(data, 'https://script.google.com');
+      if (posFrame.contentWindow) posFrame.contentWindow.postMessage(data, '*');
     }
     window.addEventListener('message', event => {
-      if (event.origin !== 'https://script.google.com' || !event.data) return;
-      if (event.data.type === 'MC_BURGERS_PUSH_REGISTERED') pushStatus('Notificaciones activadas en este dispositivo.');
+      const fromPosFrame = event.source === posFrame.contentWindow;
+      const allowedAppsScriptOrigin = /^https:\/\/(script\.google\.com|[a-z0-9-]+-script\.googleusercontent\.com)$/.test(event.origin);
+      if (!fromPosFrame || !allowedAppsScriptOrigin || !event.data) return;
+      if (event.data.type === 'MC_BURGERS_PUSH_REGISTERED') {
+        pushStatus('Notificaciones activadas y dispositivo registrado correctamente.');
+        enableBtn.textContent = '✓ Dispositivo registrado';
+        enableBtn.disabled = false;
+      }
     });
     let foregroundMessagingAttached = false;
     function attachForegroundMessaging() {
