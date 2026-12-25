@@ -20,8 +20,9 @@
     .refresh-btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
     noscript{color:#fff;padding:20px;font:16px Arial}
 
-    .push-btn{position:fixed;left:14px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:11;border:1px solid #efb52b;border-radius:999px;background:#171717;color:#fff;padding:12px 16px;font:600 14px Arial,sans-serif;box-shadow:0 3px 14px #0009;cursor:pointer;touch-action:manipulation}
-    .push-btn:active{transform:scale(.97)}.push-status{position:fixed;left:14px;bottom:calc(68px + env(safe-area-inset-bottom));z-index:11;color:#fff;background:#171717;border:1px solid #444;border-radius:10px;padding:8px 12px;font:12px Arial,sans-serif;max-width:85vw;display:none}
+    .push-btn{position:fixed;top:12px;right:14px;z-index:12;width:38px;height:38px;display:flex;align-items:center;justify-content:center;border:1px solid #efb52b;border-radius:50%;background:#171717;color:#fff;padding:0;font:20px Arial,sans-serif;box-shadow:0 2px 9px #0008;cursor:pointer;touch-action:manipulation}
+    .push-btn:active{transform:scale(.97)}.push-btn[hidden]{display:none}
+    .push-status{position:fixed;top:58px;right:12px;z-index:12;color:#fff;background:#171717;border:1px solid #444;border-radius:10px;padding:8px 12px;font:12px Arial,sans-serif;max-width:min(85vw,360px);display:none}
   </style>
 </head>
 <body>
@@ -39,7 +40,7 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3"/></svg>
     Actualizar
   </button>
-  <button class="push-btn" id="enablePush" type="button">🔔 Activar notificaciones</button>
+  <button class="push-btn" id="enablePush" type="button" aria-label="Activar notificaciones" title="Activar notificaciones">🔔</button>
   <div class="push-status" id="pushStatus" role="status"></div>
   <noscript>Activá JavaScript para utilizar MC BURGERS POS.</noscript>
   <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
@@ -76,40 +77,56 @@
       return {deviceId, deviceSecret};
     }
     let pushRelayTimer = null;
+    let pushRelayAttempts = 0;
     function sendTokenToPos() {
       if (!currentPushDevice || !posFrame.contentWindow) return;
-      // Reintentar hasta que el iframe de Apps Script confirme el registro.
-      const message = {type:'MC_BURGERS_FCM_TOKEN', ...currentPushDevice};
-      try { posFrame.contentWindow.postMessage(message, '*'); } catch (e) {}
-      if (pushRelayTimer) clearInterval(pushRelayTimer);
-      let attempts = 0;
+      // El registro se hace dentro del POS mediante google.script.run.
+      // Esperamos la señal READY/AUTHENTICATED del iframe y reenviamos el
+      // token unas veces para cubrir cargas lentas o reinicios del navegador.
+      relayToPos(currentPushDevice);
+      if (pushRelayTimer) return;
+      pushRelayAttempts = 0;
       pushRelayTimer = setInterval(() => {
-        attempts++;
-        if (attempts >= 25) {
+        if (!currentPushDevice || !pushRelayTimer) return;
+        pushRelayAttempts++;
+        relayToPos(currentPushDevice);
+        if (pushRelayAttempts >= 20) {
           clearInterval(pushRelayTimer); pushRelayTimer = null;
-          pushStatus('El permiso está concedido, pero Apps Script todavía no confirmó el registro. Recargá la PWA e intentá otra vez.');
-          enableBtn.disabled = false;
-          return;
+          if (Notification.permission === 'granted') {
+            pushStatus('Permiso guardado. Iniciá sesión en el POS para completar el registro.');
+            enableBtn.hidden = false;
+            enableBtn.disabled = false;
+            enableBtn.textContent = '🔔';
+            enableBtn.title = 'Reintentar registro de notificaciones';
+          }
         }
-        try { if (posFrame.contentWindow) posFrame.contentWindow.postMessage(message, '*'); } catch (e) {}
-      }, 1200);
+      }, 1500);
     }
     function relayToPos(data) {
       if (posFrame.contentWindow) posFrame.contentWindow.postMessage(data, '*');
     }
     window.addEventListener('message', event => {
-      const fromPosFrame = event.source === posFrame.contentWindow;
-      const allowedAppsScriptOrigin = /^https:\/\/(script\.google\.com|[a-z0-9-]+-script\.googleusercontent\.com)$/.test(event.origin);
-      if (!fromPosFrame || !allowedAppsScriptOrigin || !event.data) return;
-      if (event.data.type === 'MC_BURGERS_PUSH_REGISTERED') {
+      // Apps Script puede emitir la confirmación desde un iframe interno de Google.
+      // Por eso event.source no siempre coincide con posFrame.contentWindow.
+      const allowedAppsScriptOrigin = /^https:\/\/(script\.google\.com|script\.googleusercontent\.com|[a-z0-9-]+-script\.googleusercontent\.com)$/.test(event.origin);
+      if (!allowedAppsScriptOrigin || !event.data || typeof event.data.type !== 'string') return;
+      if (event.data.type === 'MC_BURGERS_POS_READY' || event.data.type === 'MC_BURGERS_POS_AUTHENTICATED') {
+        if (currentPushDevice) {
+          relayToPos(currentPushDevice);
+          if (event.data.type === 'MC_BURGERS_POS_AUTHENTICATED') pushStatus('Registrando este dispositivo…');
+        }
+      } else if (event.data.type === 'MC_BURGERS_PUSH_REGISTERED') {
         if (pushRelayTimer) { clearInterval(pushRelayTimer); pushRelayTimer = null; }
-        pushStatus('Notificaciones activadas y dispositivo registrado correctamente.');
-        enableBtn.textContent = '✓ Dispositivo registrado';
+        pushStatus('Notificaciones activadas. Este dispositivo quedó registrado.');
+        enableBtn.hidden = true;
         enableBtn.disabled = false;
       } else if (event.data.type === 'MC_BURGERS_PUSH_REGISTER_FAILED') {
         if (pushRelayTimer) { clearInterval(pushRelayTimer); pushRelayTimer = null; }
         pushStatus('No se pudo registrar el dispositivo: ' + (event.data.message || 'Error desconocido'));
-        enableBtn.textContent = '🔔 Reintentar registro';
+        enableBtn.textContent = '🔔';
+        enableBtn.setAttribute('aria-label', 'Reintentar registro de notificaciones');
+        enableBtn.title = 'Reintentar registro de notificaciones';
+        enableBtn.hidden = false;
         enableBtn.disabled = false;
       } else if (event.data.type === 'MC_BURGERS_PUSH_NEEDS_LOGIN') {
         pushStatus('Permiso concedido. Iniciá sesión en el POS para terminar el registro.');
@@ -141,7 +158,12 @@
         messaging = firebase.messaging();
         attachForegroundMessaging();
         const fcmToken = await messaging.getToken({vapidKey, serviceWorkerRegistration:registration});
-        if (fcmToken) { currentPushDevice = {type:'MC_BURGERS_FCM_TOKEN', fcmToken, ...getDeviceIdentity()}; sendTokenToPos(); }
+        if (fcmToken) {
+          currentPushDevice = {type:'MC_BURGERS_FCM_TOKEN', fcmToken, ...getDeviceIdentity()};
+          enableBtn.hidden = true;
+          pushStatus('Permiso de notificaciones activo. Conectando este dispositivo al POS…');
+          sendTokenToPos();
+        }
       } catch (err) { console.warn('No se pudo restaurar el registro de notificaciones:', err); }
     }
     async function enablePush() {
@@ -149,7 +171,7 @@
         pushStatus('Este navegador no admite notificaciones push.'); return;
       }
       try {
-        enableBtn.disabled = true; enableBtn.textContent = 'Configurando...';
+        enableBtn.disabled = true; enableBtn.textContent = '…';
         const permission = await Notification.requestPermission();
         if (permission !== 'granted') throw new Error('No se concedió permiso para mostrar notificaciones.');
         const registration = await navigator.serviceWorker.register('./sw.js');
@@ -160,13 +182,16 @@
         const fcmToken = await messaging.getToken({vapidKey, serviceWorkerRegistration:registration});
         if (!fcmToken) throw new Error('Firebase no devolvió un token para este dispositivo.');
         currentPushDevice = {type:'MC_BURGERS_FCM_TOKEN', fcmToken, ...getDeviceIdentity()};
+        enableBtn.hidden = true;
+        pushStatus('Permiso concedido. El registro se completará automáticamente al conectar con el POS.');
         sendTokenToPos();
-        pushStatus('Permiso concedido. Iniciá sesión en el POS para terminar el registro.');
-        enableBtn.textContent = '✓ Notificaciones activadas';
         attachForegroundMessaging();
       } catch (err) {
         pushStatus(err && err.message ? err.message : String(err));
-        enableBtn.disabled = false; enableBtn.textContent = '🔔 Activar notificaciones';
+        enableBtn.disabled = false; enableBtn.textContent = '🔔';
+        enableBtn.setAttribute('aria-label', 'Activar notificaciones');
+        enableBtn.title = 'Activar notificaciones';
+        enableBtn.hidden = false;
       }
     }
     posFrame.addEventListener('load', () => {
@@ -174,6 +199,10 @@
     });
     enableBtn.addEventListener('click', enablePush);
     window.addEventListener('load', () => {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        enableBtn.hidden = true;
+        pushStatus('Restaurando las notificaciones de este dispositivo…');
+      }
       navigator.serviceWorker.register('./sw.js').catch(err => console.error('No se pudo registrar el Service Worker:', err));
       restorePushIfGranted();
     });
