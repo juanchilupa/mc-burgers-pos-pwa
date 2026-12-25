@@ -5,7 +5,7 @@ const CACHE_NAME = 'mc-burgers-pwa-shell-v2';
 const APP_SHELL = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png'];
 const APP_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwAeDMhTHaiPWBKWeIeWmh0D9-FAKhvoDrsZ8rP5HPldMW5GcKhPMtWCIReblSnHoh94A/exec';
 const firebaseConfig = {
-  apiKey: 'AIzaSyBgqnJB_b6U9wROx8_zDw64NXD7F2Y0gaM',
+  apiKey: 'AIzaSyBqqnJB_b6U9wROx8_zDw64NXD7F2Y0gaM',
   authDomain: 'mc-burgers-pos.firebaseapp.com',
   projectId: 'mc-burgers-pos',
   storageBucket: 'mc-burgers-pos.firebasestorage.app',
